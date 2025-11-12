@@ -1,0 +1,100 @@
+pipeline {
+    // A.1: Run on an agent with the label 'builtinubuntu'
+    agent { label 'builtinubuntu' }
+
+    // A.2: Specify Maven and JDK from Global Tool Configurations
+    tools {
+        maven 'maven 3.9.10'
+        jdk 'openjdk 21.0.7'
+    }
+
+    stages {
+        // B.1: Stage to fetch the code from Git
+        stage('fetch code') {
+            steps {
+                echo 'Fetching code from the repository...'
+                // Replace with your actual repository URL and branch
+                git url: 'https://github.com/hkhcoder/vprofile-project.git', branch: 'main'
+            }
+        }
+
+        // B.2: Stage to compile and run unit tests
+        stage('unit test') {
+            steps {
+                echo 'Running unit tests...'
+                sh 'mvn test'
+            }
+        }
+
+        // B.3: Stage to package the application into a .war file
+        stage('build the code') {
+            steps {
+                echo 'Packaging the application...'
+                // -DskipTests prevents tests from running again
+                sh 'mvn package -DskipTests'
+            }
+        }
+
+        // B.4: Stage to archive the generated .war artifact
+        stage('archive the artifact') {
+            steps {
+                echo 'Archiving the .war file...'
+                archiveArtifacts artifacts: '**/*.war', followSymlinks: false
+            }
+        }
+
+        // B.5: Stage to simulate deployment (runs only on success)
+        stage('deploy to staging') {
+            steps {
+                echo 'Deploying artifact to staging server.'
+            }
+        }
+    }
+
+    // C: Failure handling block
+    post {
+        failure {
+            echo 'Build failed. Notifying the development team.'
+        }
+    }
+}
+
+//Steps:
+'''1. Prerequisite: Check Global Tool Configuration
+
+This pipeline will only work if your Jenkins administrator has set up the tools with the exact names specified.
+
+Go to Manage Jenkins > Tools:
+
+Under "JDK installations", you must have an entry named openjdk 21.0.7.
+
+Under "Maven installations", you must have an entry named maven 3.9.10.
+
+You must have a build agent (or the controller) with the label builtinubuntu.
+
+If these names are different (e.g., maven-3.9), you must update the tools section of the Jenkinsfile to match.
+
+2. Create the Pipeline Job
+
+From the Jenkins dashboard, click "New Item".
+
+Enter a name for your job (e.g., vprofile-pipeline).
+
+Select "Pipeline" as the job type and click "OK".
+
+3. Configure the Pipeline
+
+On the job configuration page, scroll down to the "Pipeline" section at the bottom.
+
+Make sure the "Definition" dropdown is set to "Pipeline script".
+
+In the "Script" text area, copy and paste the entire contents of the Jenkinsfile I provided.
+
+4. Save and Run
+
+Click "Save".
+
+Click "Build Now" from the job's main page.
+
+Jenkins will now execute your pipeline, pulling the tools you specified and running each stage in order.
+'''

@@ -1,0 +1,116 @@
+pipeline {
+    // Use the built-in Jenkins agent
+    agent any
+
+    stages {
+        stage('Checkout Code') {
+            steps {
+                echo 'Fetching Node.js application code...'
+                git url: 'https://github.com/ajay-raut/spnodeserver.git', branch: 'main'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                echo 'Building Docker image my-node-app...'
+                // The '.' refers to the current directory (the workspace)
+                sh 'docker build -t my-node-app .'
+            }
+        }
+
+        stage('Run and Verify Container') {
+            steps {
+                echo 'Running container from the image...'
+                // -d runs in detached mode, -p maps port 5000 of the host to 5000 of the container
+                sh 'docker run -d -p 5000:5000 --name nodeserver my-node-app'
+
+                echo 'Waiting for 10 seconds...'
+                sh 'sleep 10'
+
+                echo 'Displaying running containers...'
+                sh 'docker ps'
+            }
+        }
+    }
+
+    // This post block will run after all stages
+    post {
+        // always block runs regardless of build status (success, failure, etc.)
+        always {
+            script {
+                // We wrap this in a try-catch block to prevent the build from failing
+                // if the container doesn't exist (e.g., it failed to start).
+                try {
+                    echo 'Stopping and removing the container...'
+                    sh 'docker stop nodeserver'
+                    sh 'docker rm nodeserver'
+                } catch (e) {
+                    echo 'Container could not be stopped/removed, it might not have been running.'
+                }
+            }
+        }
+        // This block runs only on failure
+        failure {
+            emailext(
+                to: 'atharvmd7104@gmail.com',
+                subject: "Build FAILED: ${env.JOB_NAME} - Build #${env.BUILD_NUMBER}",
+                body: """<p>Build failed for project: <b>${env.JOB_NAME}</b></p>
+                         <p>Build Number: ${env.BUILD_NUMBER}</p>
+                         <p>Check the build log here: <a href="${env.BUILD_URL}">${env.BUILD_URL}</a></p>""",
+                mimeType: 'text/html'
+            )
+        }
+    }
+}
+
+//Steps:
+'''Part 1: Prerequisites (CRITICAL!)
+
+This pipeline will fail if you don't complete these steps on your Jenkins server.
+
+1. Docker Permissions:
+The Jenkins user (jenkins) must be able to run Docker commands.
+
+On your agent (the node with the builtin label): Make sure Docker is installed.
+
+Add jenkins to the docker group:
+
+sudo usermod -aG docker jenkins
+
+
+Restart Jenkins: You MUST restart the Jenkins service for this permission to take effect.
+
+sudo systemctl restart jenkins
+
+
+2. Email Configuration:
+For the failure notification to work, Jenkins must be configured to send emails.
+
+Go to Manage Jenkins > System.
+
+Scroll down to the "E-mail Notification" section.
+
+Enter your SMTP server details (e.g., smtp.gmail.com).
+
+Click "Advanced..." and enter your SMTP username and password.
+
+Use the "Test configuration by sending test e-mail" checkbox to ensure it works.
+
+Part 2: Create the Pipeline Job
+
+From the Jenkins dashboard, click "New Item".
+
+Enter a name for your job (e.g., node-docker-pipeline).
+
+Select "Pipeline" and click "OK".
+
+On the configuration page, scroll to the bottom to find the "Pipeline" section.
+
+In the "Definition" dropdown, select "Pipeline script".
+
+In the "Script" text area, copy and paste the entire Jenkinsfile_node_docker script.
+
+Click "Save".
+
+Now you can click "Build Now" to run your pipeline.
+'''

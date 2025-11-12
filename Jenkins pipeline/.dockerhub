@@ -1,0 +1,53 @@
+pipeline {
+    agent {
+        label 'builtinubuntu'
+    }
+    
+    environment {
+        DOCKERHUB_USERNAME='atharvmd'
+        IMAGE_NAME='my-node-app'
+    }
+    
+    stages{
+        stage('Code Pull') {
+            steps {
+                echo 'Pulling node.js code'
+                git url: 'https://github.com/ajay-raut/spnodeserver.git', branch: 'main'
+            }
+        }
+        
+        stage('Build and Push') {
+            steps{
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]){
+                    script {
+                        def image_name= "${env.DOCKERHUB_USERNAME}/${env.IMAGE_NAME}"
+                        echo 'Login to DOckerHub'
+                        sh "echo ${DOCKER_PASS} | docker login -u ${DOCKER_USER} --password-stdin"
+                        
+                        echo "Building Image"
+                        sh "docker build -t ${image_name} ."
+                        
+                        echo "Tagging using ${env.BUILD_NUMBER}"
+                        sh "docker tag ${image_name}:latest ${image_name}:${env.BUILD_NUMBER}"
+                        
+                        echo "Pushing:latest"
+                        sh "docker push ${image_name}:latest"
+                        
+                        echo "Pushing:${env.BUILD_NUMBER}"
+                        sh "docker push ${image_name}:${env.BUILD_NUMBER}"
+                        
+                    }
+                }
+            }
+        }
+    }
+    post {
+        always {
+            echo "Logging Out"
+            sh 'docker logout'
+        }
+    }
+}
+
+//Steps:
+'''

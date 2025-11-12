@@ -1,0 +1,131 @@
+pipeline {
+// 1. Use an agent with the label 'builtinubuntu'
+agent { label 'builtinubuntu' }
+
+// 2. Configure the required JDK and Maven versions from Global Tools
+tools {
+    maven 'maven 3.9.10'
+    jdk 'openjdk 21.0.7'
+}
+
+// 3. Define the stages of the pipeline in a logical order
+stages {
+    stage('Fetch code') {
+        steps {
+            echo 'Cloning the vprofile-project repository (atom branch)...'
+            git url: 'https://github.com/hkhcoder/vprofile-project.git', branch: 'atom'
+        }
+    }
+
+    stage('Build') {
+        steps {
+            echo 'Building the project and installing dependencies...'
+            // 'install' compiles, packages, and installs the artifact to the local .m2 repo
+            sh 'mvn install -DskipTests'
+        }
+        // Archive the WAR file after a successful build
+        post {
+            success {
+                echo 'Archiving the WAR file...'
+                archiveArtifacts artifacts: 'target/*.war', followSymlinks: false
+            }
+        }
+    }
+
+    stage('Unit Test & Coverage') {
+        steps {
+            echo 'Running unit tests and generating coverage report...'
+            // The 'test' goal automatically runs surefire for unit tests
+            // The Jacoco plugin (configured in the pom.xml) generates the coverage report
+            sh 'mvn test'
+        }
+    }
+
+    stage('Checkstyle Analysis') {
+        steps {
+            echo 'Running Checkstyle analysis...'
+            // This goal generates the target/checkstyle-result.xml report
+            sh 'mvn checkstyle:checkstyle'
+        }
+    }
+
+    stage('SonarQube Analysis') {
+        steps {
+            // 4. Set up the SonarQube environment using the server configured in Jenkins
+            withSonarQubeEnv('sonarserver') {
+                script {
+                    // Get the path to the SonarQube scanner tool
+                    def sqScanner = tool 'sonar-scanner-7'
+                    
+                    // Run the SonarQube scanner with all required parameters
+                    sh """
+                    ${sqScanner}/bin/sonar-scanner \
+                    -Dsonar.projectKey=jenkins \
+                    -Dsonar.sources=src/ \
+                    -Dsonar.java.binaries=target/classes \
+                    -Dsonar.junit.reportsPath=target/surefire-reports/ \
+                    -Dsonar.coverage.jacoco.xmlReportPaths=target/jacoco.exec \
+                    -Dsonar.java.checkstyle.reportPaths=target/checkstyle-result.xml
+                    """
+                }
+            }
+        }
+    }
+    
+    stage('Quality Gate') {
+        steps {
+            echo 'Checking SonarQube Quality Gate status...'
+            // This step pauses the pipeline to wait for SonarQube's analysis to complete
+            // It will fail the pipeline if the Quality Gate status is 'FAILED'
+            timeout(time: 5, unit: 'MINUTES') {
+            waitForQualityGate abortPipeline: true
+        }
+        }
+    }
+}
+
+}
+
+//Steps:
+
+'''
+
+docker run -d --name sonarqube -p 9000:9000 sonarqube:community
+
+Configure Jenkins Plugins and Tools
+Install the SonarQube Scanner Plugin:
+Go to Dashboard -> Manage Jenkins -> Plugins.
+Click on the Available plugins tab.
+Search for and install SonarQube Scanner for Jenkins.
+Configure Jenkins Global Settings:
+Go to Dashboard -> Manage Jenkins -> System.
+Scroll down to the SonarQube servers section.
+Click Add SonarQube.
+Name: sonarserver (This must match the name used in the pipeline).
+Server URL: http://localhost:9000
+Server authentication token: We need to generate a token in SonarQube and add it as a credential.
+In SonarQube UI (http://localhost:9000):
+Log in as admin.
+Click on your user icon in the top-right -> My Account -> Security.
+Under "Tokens", give your token a name (e.g., jenkins-token) and click Generate.
+Copy the generated token immediately. It will not be shown again.
+Back in Jenkins:
+Click the Add button -> Jenkins.
+Kind: Secret text.
+Secret: Paste the token you just copied from SonarQube.
+ID: Give it a memorable ID, for example, sonarqube-auth-token.
+Click Add.
+Now, select your newly created credential from the Server authentication token dropdown.
+Click Save.
+Configure Jenkins Global Tools:
+Go to Dashboard -> Manage Jenkins -> Tools.
+JDK: Ensure you have openjdk 21.0.7 configured.
+Maven: Ensure you have maven 3.9.10 configured.
+SonarQube Scanner:
+Scroll to the SonarQube Scanner section and click Add SonarQube Scanner.
+Name: sonar-scanner-7 (This must match the name used in the pipeline).
+Check Install automatically.
+Choose a recent version from the dropdown (e.g., the latest 5.x version).
+Click Save.
+Setup is now complete. Jenkins and SonarQube are connected and ready.
+'''

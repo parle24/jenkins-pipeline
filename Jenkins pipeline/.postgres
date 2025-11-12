@@ -1,0 +1,91 @@
+pipeline {
+    // Use the built-in Jenkins agent
+    agent any
+
+    stages {
+        stage('Run PostgreSQL Container Securely') {
+            steps {
+                // Use the withCredentials block to access the secret
+                withCredentials([string(credentialsId: 'postgres-password', variable: 'POSTGRES_SECRET')]) {
+                    // Inside this block, the password is available in the environment variable 'POSTGRES_SECRET'
+                    echo 'Starting PostgreSQL container...'
+                    
+                    // The password is injected via the environment variable, not hardcoded
+                    sh "docker run --name some-postgres -e POSTGRES_PASSWORD=${POSTGRES_SECRET} -d postgres"
+                    
+                    sh 'sleep 10' // Wait a moment for the container to initialize
+                    echo 'Verifying the container is running:'
+                    sh 'docker ps'
+                }
+            }
+        }
+    }
+
+    // Post-build actions for cleanup
+    post {
+        always {
+            echo 'Cleaning up the PostgreSQL container...'
+            // Use || true to prevent the build from failing if the container doesn't exist
+            sh 'docker stop some-postgres || true'
+            sh 'docker rm some-postgres || true'
+        }
+    }
+}
+
+//Steps:
+'''Part 1: Prerequisites (CRITICAL!)
+
+1. Docker Permissions:
+The Jenkins user (jenkins) must be able to run Docker commands.
+
+On your agent (the node with the builtin label): Make sure Docker is installed.
+
+Add jenkins to the docker group:
+
+sudo usermod -aG docker jenkins
+
+
+Restart Jenkins: You MUST restart the Jenkins service for this permission to take effect.
+
+sudo systemctl restart jenkins
+
+
+2. Create the postgres-password Credential:
+The pipeline requires a Jenkins credential with the ID postgres-password.
+
+Go to Manage Jenkins > Credentials.
+
+Click on (global) under "Stores scoped to Jenkins".
+
+Click "Add Credentials" on the left.
+
+Fill out the form:
+
+Kind: Select Secret text.
+
+Secret: Enter the password you want to use for PostgreSQL (e.g., my-super-secret-password).
+
+ID: postgres-password (This must match the ID in the Jenkinsfile).
+
+Description: PostgreSQL root password
+
+Click "OK".
+
+Part 2: Create the Pipeline Job
+
+From the Jenkins dashboard, click "New Item".
+
+Enter a name for your job (e.g., secure-postgres-pipeline).
+
+Select "Pipeline" and click "OK".
+
+On the configuration page, scroll to the bottom to find the "Pipeline" section.
+
+In the "Definition" dropdown, select "Pipeline script".
+
+In the "Script" text area, copy and paste the entire Jenkinsfile_postgres script.
+
+Click "Save".
+
+Now you can click "Build Now" to run your pipeline. Jenkins will securely handle the password and clean up the container after the run.
+'''

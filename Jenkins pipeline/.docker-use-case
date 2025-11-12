@@ -1,0 +1,97 @@
+pipeline {
+    // 1. Outer Agent:
+    // This pipeline runs on an agent that MUST have the Docker CLI installed.
+    // We'll assume the 'builtinubuntu' agent has Docker, as per your
+    // previous examples.
+    agent { label 'builtinubuntu' }
+
+    stages {
+        // 2. This stage will run its steps inside its OWN agent
+        stage('Run Test with DB Sidecar') {
+            
+            // 3. Stage-level Agent:
+            // This 'agent' directive tells Jenkins to do the following:
+            //  - Create a temporary Docker network.
+            //  - Start the 'postgres:14' container in the background.
+            //  - Start the 'node:18' container and run the 'steps' inside it.
+            agent {
+                docker {
+                    // Container 1: The 'main' container where 'steps' run
+                    image 'node:18'
+                    
+                    // Container 2: The 'sidecar' container
+                    // 'args' are the flags you would pass to 'docker run'
+                    // -d = detached (run in background)
+                    // --name postgres-db = GIVES IT A HOSTNAME
+                    // -e ... = Sets environment variables to init the DB
+                    args '-d --name postgres-db -e POSTGRES_PASSWORD=mysecretpassword postgres:14-alpine'
+                }
+            }
+            
+            // 4. These steps run INSIDE the 'node:18' container
+            steps {
+                echo "We are now running inside the 'node:18' container."
+                echo "The 'postgres-db' sidecar container is starting up in the background."
+                
+                // Postgres takes a few seconds to initialize
+                echo "Waiting 15 seconds for PostgreSQL to start..."
+                sh "sleep 15"
+                
+                echo "To prove we can talk to the DB, we will install 'netcat'..."
+                // The 'node:18' image is based on Debian, so it has 'apt'
+                sh "apt-get update && apt-get install -y netcat-openbsd"
+                
+                echo "Testing network connection from this Node container to 'postgres-db' on port 5432..."
+                
+                // This command tests the network connection.
+                // It works because 'postgres-db' is a valid hostname on the
+                // shared Docker network that Jenkins created.
+                sh "nc -z postgres-db 5432"
+                
+                echo "Connection Test Succeeded!"
+                echo "The Node container can successfully talk to the Postgres container."
+            }
+        } // End of stage
+    } // End of stages
+    
+    // 5. Post-build Cleanup
+    // This 'post' block runs on the OUTER agent ('builtinubuntu'),
+    // NOT inside the 'node' container.
+    post {
+        always {
+            // This is CRITICAL. Jenkins starts the sidecar ('postgres-db')
+            // but does not stop it. We MUST clean it up ourselves.
+            echo "Cleaning up the 'postgres-db' sidecar container..."
+            
+            // These 'sh' commands run on the 'builtinubuntu' agent's shell
+            // '|| true' ensures the build doesn't fail if the container
+            // is already stopped for some reason.
+            sh "docker stop postgres-db || true"
+            sh "docker rm postgres-db || true"
+        }
+    }
+}
+//Steps:
+'''
+How to Run
+
+Create a new "Pipeline" job in Jenkins.
+
+In the "Pipeline" section, select "Pipeline script" from the "Definition" dropdown.
+
+Copy and paste the entire Jenkinsfile_docker_multi script into the text area.
+
+Click "Save" and then "Build Now".
+
+What This Demonstrates
+
+This pipeline shows you how to use agent { docker { ... } } at the stage level to:
+
+Define a main container (node:18) to run your build steps.
+
+Use the args property to launch a second "sidecar" container (postgres:14) on the same network.
+
+How the main container can access the sidecar container using its name (postgres-db) as a hostname.
+
+The critical post { always { ... } } block to clean up the sidecar container, which runs on the outer agent.
+'''

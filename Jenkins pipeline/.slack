@@ -1,0 +1,178 @@
+pipeline {
+// 1. Use the agent labeled 'builtinubuntu'
+agent { label 'builtinubuntu' }
+
+// 2. Configure Maven and JDK tools
+tools {
+    maven 'maven 3.9.10'
+    jdk 'openjdk 21.0.7'
+}
+
+// 3. Define the stages of the pipeline
+stages {
+    stage('Fetch code') {
+        steps {
+            echo 'Cloning the vprofile-project repository...'
+            git url: 'https://github.com/hkhcoder/vprofile-project.git', branch: 'main'
+        }
+    }
+
+    stage('Unit test') {
+        steps {
+            echo 'Executing unit tests...'
+            sh 'mvn test'
+        }
+    }
+
+    stage('Build the code') {
+        steps {
+            echo 'Packaging the application without running tests...'
+            // This command packages the code that was already compiled and tested in the previous stage.
+            sh 'mvn package -DskipTests'
+        }
+    }
+
+    stage('Organize Artifact') {
+        steps {
+            echo 'Creating versions directory and copying the artifact...'
+            // Create the 'versions' directory if it doesn't exist
+            sh 'mkdir -p versions'
+            
+            // Copy the WAR file and rename it using the build number
+            sh "cp target/vprofile-v2.war versions/vprofile-v2-build-${env.BUILD_NUMBER}.war"
+            
+            echo "Artifact copied to versions/vprofile-v2-build-${env.BUILD_NUMBER}.war"
+        }
+    }
+}
+
+// 4. Configure post-build actions for notifications
+post {
+    // The 'always' block ensures that a notification is sent for any outcome.
+    always {
+        script {
+            // This script block determines the color based on the build status
+            def colorCode = ''
+            if (currentBuild.currentResult == 'SUCCESS') {
+                colorCode = '#00FF00' // Green
+            } else if (currentBuild.currentResult == 'UNSTABLE') {
+                colorCode = '#FFFF00' // Yellow
+            } else {
+                colorCode = '#FF0000' // Red
+            }
+
+            // Send the Slack notification
+            slackSend(
+                channel: '#new-channel',
+                color: colorCode,
+                message: "Build #${env.BUILD_NUMBER} for job `${env.JOB_NAME}` finished with status: *${currentBuild.currentResult}*. More details at ${env.BUILD_URL}",
+                botUser: true, // This is important when using a Bot User OAuth Token
+                tokenCredentialId: 'slack-bot-token' // The ID of the credential you created
+            )
+        }
+    }
+}
+
+}
+
+//Steps:
+'''Part 1: Prerequisites (CRITICAL!)
+
+1. Jenkins Plugins:
+You must install the "Slack Notification" plugin.
+
+Go to Manage Jenkins > Plugins.
+
+Click on the "Available plugins" tab.
+
+Search for and install Slack Notification.
+
+2. Slack App and Token:
+The plugin needs a token from Slack to send messages.
+
+Go to your Slack workspace at api.slack.com/apps.
+
+Click "Create New App" > "From scratch".
+
+Name it (e.g., "Jenkins CI Bot") and choose your workspace.
+
+Go to "OAuth & Permissions" in the app's sidebar.
+
+In the "Bot Token Scopes" section, click "Add an OAuth Scope" and add:
+
+chat:write (to send messages)
+
+files:write (if you plan to upload files)
+
+chat:write.public (to post in public channels)
+
+Scroll up and click "Install to Workspace".
+
+Copy the "Bot User OAuth Token" (it starts with xoxb-).
+
+In your Slack workspace, go to the #jenkinsserver channel, click the channel name > "Integrations" > "Add an app", and add your new "Jenkins CI Bot".
+
+3. Jenkins Credentials:
+Now, securely store the Slack token in Jenkins.
+
+Go to Manage Jenkins > Credentials.
+
+Click on "(global)" under "Stores scoped to Jenkins".
+
+Click "Add Credentials" on the left.
+
+Fill out the form:
+
+Kind: Select Secret text.
+
+Secret: Paste the xoxb-... token you copied from Slack.
+
+ID: slack-token (This must match the tokenCredentialId in the Jenkinsfile).
+
+Description: Slack Bot Token for Jenkins
+
+Click "OK".
+
+4. Global Tool Configuration:
+The pipeline will download tools from your global settings.
+
+Go to Manage Jenkins > Tools.
+
+Under "JDK installations":
+
+Click "Add JDK".
+
+Name: openjdk 21.0.7 (must match the Jenkinsfile).
+
+Select "Install from AdoptOpenJDK" or another source and choose the version.
+
+Under "Maven installations":
+
+Click "Add Maven".
+
+Name: 3.9.10 (must match the Jenkinsfile).
+
+Select "Install from Apache" and choose version 3.9.10.
+
+5. Agent Setup:
+
+Ensure you have an agent (or the controller itself) configured with the label builtinubuntu.
+
+Part 2: Create the Pipeline Job
+
+From the Jenkins dashboard, click "New Item".
+
+Enter a name for your job (e.g., vprofile-maven-slack).
+
+Select "Pipeline" and click "OK".
+
+On the configuration page, scroll to the bottom to find the "Pipeline" section.
+
+In the "Definition" dropdown, select "Pipeline script".
+
+In the "Script" text area, copy and paste the entire Jenkinsfile_maven_slack script.
+
+Click "Save".
+
+Now, when you "Build Now", the pipeline will run, and you will see a notification in your #jenkinsserver Slack channel.
+'''
